@@ -110,6 +110,14 @@ class AuditActionEnum(str, enum.Enum):
     OVERRIDE_APPLIED      = "override_applied"
     NOTE_ADDED            = "note_added"
     SNAPSHOT_CREATED      = "snapshot_created"
+    # ── Person 2 / Module 1 Enterprise (additive, append-only) ──────────
+    # Read-access audit events for the Academic Intelligence views. These
+    # do not change any existing value above and are backed by migration
+    # 013_module1_enterprise_audit_actions.sql (ALTER TYPE ... ADD VALUE).
+    MODULE1_VIEW_ACCESSED       = "module1_view_accessed"
+    ADVISOR_SNAPSHOT_ACCESSED   = "advisor_snapshot_accessed"
+    HEALTH_SCORE_GENERATED      = "health_score_generated"
+    INSIGHTS_GENERATED          = "insights_generated"
 
 
 def _vals(e):
