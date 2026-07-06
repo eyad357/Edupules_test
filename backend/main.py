@@ -53,6 +53,7 @@ from app.routers.sprint3_router import sprint3_router
 from app.routers.sprint4_router     import sprint4_router
 from app.routers.enterprise_router  import enterprise_router
 from app.routers.sprint4_ext_router import sprint4_ext_router
+from app.routers.module1_router import module1_router
 from app.services.sprint4_services import RulesConfigService
 from app.api.v1.endpoints import ai, analytics, health
 from app.api import auth
@@ -67,6 +68,8 @@ from app.api import notifications as notifications_router
 from app.core.config import settings
 from app.core.logging import setup_logging
 from app.db.database import engine, Base
+from sqlalchemy import text
+import os
 
 # ── Logging ────────────────────────────────────────────────────────────────
 setup_logging()
@@ -77,8 +80,34 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("🚀 EduGuard AI Service starting up…")
-    Base.metadata.create_all(bind=engine)
-    logger.info("✅ Database tables verified")
+
+    # ── Database readiness check ──────────────────────────────────────────
+    # PRODUCTION: Schema is managed exclusively by versioned SQL migration
+    # files (001_schema.sql … 010_enterprise_academic_platform.sql).
+    # create_all() is DISABLED in production to prevent ORM definitions from
+    # silently diverging from the authoritative SQL schema.
+    #
+    # To apply schema on a fresh database:
+    #   psql -U <user> -d <db> -f database/001_schema.sql
+    #   psql -U <user> -d <db> -f database/002_seed.sql
+    #   ... (remaining files in order)
+    #
+    # DEVELOPMENT ONLY: set EDUGUARD_DEV_CREATE_TABLES=1 to re-enable
+    # create_all for local scratch databases. Never set this in production.
+    _dev_mode = os.getenv("EDUGUARD_DEV_CREATE_TABLES", "0") == "1"
+    if _dev_mode:
+        logger.warning("⚠️  DEV MODE: create_all() active — do NOT use in production")
+        Base.metadata.create_all(bind=engine)
+        logger.info("✅ Database tables created (dev mode)")
+    else:
+        # Verify DB connectivity only — do not mutate schema
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            logger.info("✅ Database connection verified")
+        except Exception as e:
+            logger.error(f"❌ Database connection failed: {e}")
+            raise
 
     # Sprint 4: seed default academic rules if not already present
     from app.db.database import SessionLocal
@@ -267,6 +296,7 @@ app.include_router(sprint3_router)   # Sprint 3: prefix defined inside router (/
 app.include_router(sprint4_router,     prefix="/api/v1/academic", tags=["Academic Intelligence"])  # Sprint 4
 app.include_router(sprint4_ext_router, prefix="/api/v1/academic", tags=["Academic Intelligence Extended"])  # Sprint 4 Extended
 app.include_router(enterprise_router, prefix="/api/v1/enterprise", tags=["Enterprise Academic Platform"])  # Enterprise
+app.include_router(module1_router, prefix="/api/v1/academic-intelligence", tags=["Person 2 — Module 1: Student Academic Intelligence"])  # Person 2 Module 1
 # analytics_extended is mounted FIRST so its routes take priority over the
 # legacy analytics stubs (FastAPI uses first-match routing).
 app.include_router(analytics_extended.router,   prefix="/api/v1/analytics",        tags=["Analytics Extended"])

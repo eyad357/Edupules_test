@@ -1,218 +1,65 @@
-# VALIDATION_CHECKLIST.md — Sprint 3 Post-Deployment Verification
+# VALIDATION CHECKLIST — Person 2 / Module 1 Enterprise v2
 
-Run each check after completing APPLY_INSTRUCTIONS.md.
+## Requirement → implementation trace
 
----
+| # | Requirement | Delivered as | Status |
+|---|---|---|---|
+| 1 | Academic KPI Layer (completion rate, credit efficiency, success/failure rate, repeat/withdrawal ratio, semester productivity, avg credits/semester, momentum, stability) | `AcademicKPIService.compute_kpis` | ✅ |
+| 1 | "Do NOT duplicate GPA calculations" | KPI service takes GPA/credit numbers only from `AcademicIntelligenceService`'s own already-composed dicts | ✅ |
+| 2 | Academic Health Score 0-100, configurable weighted factors | `AcademicHealthScoreService.compute_health_score` | ✅ |
+| 2 | Health Status (Healthy/Warning/Critical) | `_status()`, thresholds from `Module1RulesConfigService` | ✅ |
+| 2 | Trend (Improving/Stable/Declining) | `_trend()`, derived from existing semester-trend + risk `improvement_trend` signals | ✅ |
+| 2 | "Never hardcode university policies" | All weights/thresholds read via `Module1RulesConfigService` (backed by `AcademicRulesConfig`); attendance factor explicitly `PENDING_POLICY_CONFIGURATION` | ✅ |
+| 3 | Advisor Student Snapshot API | `AdvisorSnapshotService.get_student_snapshot` + router endpoint | ✅ |
+| 3 | "Advisor == TA, do not introduce new role" | Uses existing `Advisor` model (`Student.advisor_id`); zero new role/table | ✅ |
+| 3 | Students requiring attention | `AdvisorSnapshotService.list_students_requiring_attention` (batched query) | ✅ |
+| 4 | Smart rule-based insights (not AI) with reason/evidence/severity/recommendation/confidence/source | `AcademicInsightsService` — 5 deterministic rules | ✅ |
+| 4 | "Never fabricate information" | Every rule cites its exact source table/engine in the `source` field; rules return nothing when evidence is insufficient (tested explicitly) | ✅ |
+| 5 | Trends: CGPA / Semester GPA / Credit / Performance / Failure / Recovery / Standing Timeline / Risk Timeline | `AcademicTrendsService.get_trends` — all 8 series present | ✅ |
+| 6 | selectinload/joinedload/pagination/avoid N+1 | `get_course_analysis` batched (was N+1, now 1 query); `get_academic_timeline_summary` offset pagination; advisor attention list batched across advisees | ✅ (see note below on selectinload) |
+| 7 | Full OpenAPI documentation | All 16 endpoints have `summary`, `description`, `responses` | ✅ — see `OPENAPI_REPORT.md` |
+| 8 | Integration tests validating router/service/DB/Sprint-4-compatibility | `tests/test_module1_integration.py`, 9 tests via real `TestClient` | ✅ — see `INTEGRATION_TEST_REPORT.md` |
+| 9 | Audit logging, reuse existing infra, no second system | `Module1AuditService` wraps `AuditService.log()` / `AcademicAuditEntry`; 4 additive enum values via migration 013 | ✅ |
+| 9 | Audit event fields: timestamp, user, role, action, target student, correlation ID | `AcademicAuditEntry` already has a timestamp column and `student_id`; `actor_id`/`actor_role` passed through; correlation ID generated per-request (see note below) | ✅ (with one documented compromise, see Known Limitations) |
+| 10 | Benchmark & performance report | `PERFORMANCE_BENCHMARK_REPORT.md` | ✅ |
+| — | Never invent university policies; PENDING_POLICY_CONFIGURATION | Preserved from v1 (`major_gpa`); extended to health-score `attendance` factor | ✅ |
+| — | Continue from current implementation, no redesign, no rewrite | v1's `module1_academic_intelligence.py` kept; only 1 method patched for N+1, 1 method gained a param | ✅ |
+| — | No duplicated Sprint 4 logic | Confirmed: no file in this delivery computes GPA, CGPA, standing, degree progress, or risk — all read via `AcademicIntelligenceService` or the Sprint 4 services directly | ✅ |
+| — | Backward compatibility | `test_module1_integration.py::TestBackwardCompatibility` — Sprint 4 and Enterprise routers confirmed still mounted after this delivery | ✅ |
 
-## A. Import Checks (run from `backend/` directory)
+## Note on selectinload/joinedload
 
-```bash
-cd backend
-python3 -c "
-import sys; sys.path.insert(0, '.')
+The Sprint 4 / Enterprise base queries this module reads from
+(`StudentCourseAttempt`, `StudentTermGPA`, etc.) are simple filtered
+selects, not deep relationship graphs, so there was no N+1 *relationship*
+loading pattern to fix with `selectinload`/`joinedload` inside Module 1's
+own new code — the actual N+1 problem found and fixed was a **separate
+query issued in application code per row** (`get_course_analysis`'s old
+per-attempt `Course` lookup), which is the higher-impact class of N+1 in
+this codebase and the one addressed. If a future Person 2 module adds
+its own relationship-heavy models, `selectinload`/`joinedload` should be
+applied there directly.
 
-checks = []
+## Known limitations (documented, not hidden)
 
-def chk(label, fn):
-    try:
-        fn()
-        checks.append((label, True, ''))
-    except Exception as e:
-        checks.append((label, False, str(e)[:100]))
-
-chk('sprint3_models',          lambda: __import__('app.models.sprint3_models', fromlist=['ImportBatch']))
-chk('sprint3_schemas',         lambda: __import__('app.schemas.sprint3_schemas', fromlist=['ImportBatchOut']))
-chk('sprint3_mapping',         lambda: __import__('app.services.sprint3_mapping', fromlist=['apply_mapping']))
-chk('sprint3_validation',      lambda: __import__('app.services.sprint3_validation', fromlist=['run_validation']))
-chk('sprint3_reconciliation',  lambda: __import__('app.services.sprint3_reconciliation', fromlist=['run_reconciliation']))
-chk('sprint3_import_engine',   lambda: __import__('app.services.sprint3_import_engine', fromlist=['run_import_pipeline']))
-chk('sprint3_router',          lambda: __import__('app.routers.sprint3_router', fromlist=['sprint3_router']))
-chk('sprint2_router (fixed)',  lambda: __import__('app.routers.sprint2_router', fromlist=['sprint2_router']))
-chk('models __init__ exports', lambda: __import__('app.models', fromlist=['ImportBatch', 'MappingTemplate']))
-
-passed = sum(1 for _, ok, _ in checks if ok)
-for label, ok, err in checks:
-    print(('OK  ' if ok else 'FAIL') + '  ' + label + ('  -> ' + err if err else ''))
-print()
-print(str(passed) + '/' + str(len(checks)) + ' import checks passed')
-"
-```
-
-**Expected:** `9/9 import checks passed`
-
----
-
-## B. Route Registration Check
-
-```bash
-cd backend
-python3 -c "
-import sys; sys.path.insert(0, '.')
-from app.routers.sprint3_router import sprint3_router
-paths = sorted(r.path for r in sprint3_router.routes)
-for p in paths:
-    print(p)
-print()
-print(str(len(paths)) + ' routes registered')
-"
-```
-
-**Expected output — 16 routes:**
-```
-/api/v1/imports
-/api/v1/imports/curriculum
-/api/v1/imports/students
-/api/v1/imports/transcripts
-/api/v1/imports/{batch_ref}
-/api/v1/imports/{batch_ref}/audit
-/api/v1/imports/{batch_ref}/errors
-/api/v1/imports/{batch_ref}/reconciliation
-/api/v1/imports/{batch_ref}/report
-/api/v1/mapping-templates
-/api/v1/mapping-templates
-/api/v1/mapping-templates/{template_id}
-/api/v1/mapping-templates/{template_id}/versions
-/api/v1/reconciliation-reports
-/api/v1/reconciliation-reports/{report_id}
-/api/v1/validation-rules
-```
-
----
-
-## C. Database Table Check
-
-```bash
-cd backend
-python3 -c "
-import sys; sys.path.insert(0, '.')
-from app.db.database import engine
-from sqlalchemy import inspect
-
-inspector = inspect(engine)
-existing = set(inspector.get_table_names())
-
-required = [
-    'import_batches',
-    'import_row_errors',
-    'mapping_templates',
-    'mapping_template_versions',
-    'validation_rules',
-    'validation_results',
-    'reconciliation_reports',
-    'reconciliation_items',
-    'import_audit_events',
-]
-
-all_ok = True
-for t in required:
-    ok = t in existing
-    print(('OK  ' if ok else 'MISS') + '  ' + t)
-    if not ok:
-        all_ok = False
-
-print()
-print('All Sprint 3 tables present: ' + str(all_ok))
-"
-```
-
-**Expected:** All 9 tables show `OK`
-
----
-
-## D. Validation Rules Seeded Check
-
-```bash
-cd backend
-python3 -c "
-import sys; sys.path.insert(0, '.')
-from app.db.database import SessionLocal
-from app.models.sprint3_models import ValidationRule
-
-db = SessionLocal()
-count = db.query(ValidationRule).count()
-db.close()
-print('Validation rules in DB: ' + str(count))
-print('Expected: 16')
-print('OK' if count >= 16 else 'FAIL — run seed step from APPLY_INSTRUCTIONS.md')
-"
-```
-
-**Expected:** `Validation rules in DB: 16`
-
----
-
-## E. Server Startup Check
-
-```bash
-cd backend
-uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-**Expected:** No `ImportError`, `NameError`, or `AttributeError` in startup output.
-
----
-
-## F. Live API Check (server must be running)
-
-```bash
-# GET /api/v1/imports — requires auth token
-# Replace TOKEN with a valid JWT from your login endpoint
-
-curl -s -H "Authorization: Bearer TOKEN" \
-  http://localhost:8000/api/v1/imports | python3 -m json.tool
-```
-
-**Expected response:**
-```json
-{
-    "total": 0,
-    "page": 1,
-    "page_size": 20,
-    "items": []
-}
-```
-
----
-
-## G. File Upload Test (server must be running)
-
-Create a test CSV file:
-```bash
-echo "Student ID,Full Name,Email,Enrollment Year
-S999,Test Student,test@nmu.edu.eg,2024" > /tmp/test_students.csv
-```
-
-Upload it:
-```bash
-curl -s -X POST \
-  -H "Authorization: Bearer TOKEN" \
-  -F "file=@/tmp/test_students.csv" \
-  -F "source_system=manual" \
-  http://localhost:8000/api/v1/imports/students | python3 -m json.tool
-```
-
-**Expected response includes:**
-```json
-{
-    "batch_ref": "...",
-    "status": "completed",
-    "total_rows": 1,
-    ...
-}
-```
-
----
-
-## Summary
-
-| Check | Command | Expected |
-|-------|---------|----------|
-| A. Imports | `python3 -c "..."` | 9/9 passed |
-| B. Routes | `python3 -c "..."` | 16 routes |
-| C. Tables | `python3 -c "..."` | 9 tables OK |
-| D. Rules | `python3 -c "..."` | 16 rules |
-| E. Startup | `uvicorn main:app` | No errors |
-| F. API GET | `curl ...` | `{"total":0,...}` |
-| G. Upload | `curl -F file=...` | `status: completed` |
-
-All 7 checks passing = Sprint 3 fully operational.
+1. **Correlation ID storage** — `AcademicAuditEntry` (the reused table)
+   has no dedicated `correlation_id` column. Rather than adding one
+   (a schema change beyond the minimal enum extension already
+   justified for reuse), the correlation ID is embedded in the
+   existing free-text `reason` column as `"Correlation-Id: <uuid>"`.
+   This satisfies "every audit event should include ... Correlation
+   ID" without a second schema change. If dedicated correlation-ID
+   querying at scale becomes a real need, add a nullable
+   `correlation_id` column to `AcademicAuditEntry` in its own migration
+   — that is a one-line additive schema change, not something this
+   delivery does preemptively.
+2. **Major GPA** — still `PENDING_POLICY_CONFIGURATION`, inherited
+   unchanged from v1 (no major-scoped course mapping exists yet).
+3. **Health Score `attendance` factor** — `PENDING_POLICY_CONFIGURATION`
+   for the same reason: no attendance data source is wired into
+   Module 1's read scope in this deployment.
+4. **Advisor snapshot "recorded" interventions** — only surfaces
+   `InterventionPlan` rows already created by the existing
+   intervention feature; Module 1 does not create new intervention
+   plans (that remains an advisor/registrar action through the
+   existing intervention endpoints).
