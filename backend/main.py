@@ -54,6 +54,7 @@ from app.routers.sprint4_router     import sprint4_router
 from app.routers.enterprise_router  import enterprise_router
 from app.routers.sprint4_ext_router import sprint4_ext_router
 from app.routers.module1_router import module1_router
+from app.routers.module2_router import module2_router
 from app.services.sprint4_services import RulesConfigService
 from app.api.v1.endpoints import ai, analytics, health
 from app.api import auth
@@ -297,6 +298,7 @@ app.include_router(sprint4_router,     prefix="/api/v1/academic", tags=["Academi
 app.include_router(sprint4_ext_router, prefix="/api/v1/academic", tags=["Academic Intelligence Extended"])  # Sprint 4 Extended
 app.include_router(enterprise_router, prefix="/api/v1/enterprise", tags=["Enterprise Academic Platform"])  # Enterprise
 app.include_router(module1_router, prefix="/api/v1/academic-intelligence", tags=["Person 2 — Module 1: Student Academic Intelligence"])  # Person 2 Module 1
+app.include_router(module2_router, prefix="/api/v1/recommendation-engine", tags=["Person 2 — Module 2: Recommendation Engine"])  # Person 2 Module 2
 # analytics_extended is mounted FIRST so its routes take priority over the
 # legacy analytics stubs (FastAPI uses first-match routing).
 app.include_router(analytics_extended.router,   prefix="/api/v1/analytics",        tags=["Analytics Extended"])
