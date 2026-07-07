@@ -1,107 +1,109 @@
-# OPENAPI REPORT — Person 2 / Module 1 Enterprise v2
+# OPENAPI REPORT — Person 2 / Module 2: Recommendation Engine
 
 ## Coverage
 
-All 16 endpoints under the `Person 2 — Module 1: Student Academic
-Intelligence` OpenAPI tag now carry:
-
-- `summary` — short, human-readable one-liner
-- `description` — what it does, which existing engine/table it reads
-  from, and any fallback behavior (get-or-compute-once, batching, etc.)
-- `response_model` — a concrete Pydantic v2 schema (not a raw dict),
-  so Swagger UI renders a full example response schema automatically
-- `responses` — explicit success + error cases (`200`, plus `403`/`404`
-  where applicable; FastAPI adds `422` automatically for path/query
-  validation)
-
-Verified by generating `main.app.openapi()` after mounting the v2
-router and asserting, in code, that zero of the 16 paths have an empty
-`description` field (see `IMPLEMENTATION_REPORT.md` §9 for the
-before/after: 7 endpoints were missing an explicit `description` in
-the first pass and were fixed before packaging).
+All 13 endpoints under the "Person 2 — Module 2: Recommendation
+Engine" OpenAPI tag carry a summary, description, response_model, and
+explicit success/error responses. Verified programmatically by
+generating main.app.openapi() after mounting the router and asserting
+zero endpoints have an empty description (all 4 gaps found in the
+first pass were fixed before packaging — see IMPLEMENTATION_REPORT.md).
 
 ## Endpoint reference
 
-| Endpoint | Response model | Notable responses |
-|---|---|---|
-| `GET .../students/{id}/academic-profile` | `FullAcademicProfileRead` | 200, 404 |
-| `GET .../students/{id}/academic-summary` | `AcademicSummaryRead` | 200, 404 |
-| `GET .../students/{id}/academic-statistics` | `AcademicStatisticsRead` | 200, 404 |
-| `GET .../students/{id}/credit-analysis` | `CreditAnalysisRead` | 200, 404 |
-| `GET .../students/{id}/graduation-progress` | `GraduationProgressRead` | 200, 404 |
-| `GET .../students/{id}/semester-analysis` | `List[SemesterIntelligenceEntry]` | 200, 404 |
-| `GET .../students/{id}/academic-standing` | `AcademicStandingRead` | 200, 404 |
-| `GET .../students/{id}/course-analysis` | `CourseAnalysisRead` | 200, 404 |
-| `GET .../students/{id}/risk-summary` | `RiskSummaryRead` | 200, 404 |
-| `GET .../students/{id}/academic-timeline` | `TimelineSummaryRead` | 200, 404 (supports `limit`/`offset` query params) |
-| `GET .../students/{id}/kpi` **(new)** | `AcademicKPIRead` | 200, 404 |
-| `GET .../students/{id}/health-score` **(new)** | `HealthScoreRead` | 200, 404 |
-| `GET .../students/{id}/insights` **(new)** | `List[InsightRead]` | 200, 404 |
-| `GET .../students/{id}/trends` **(new)** | `TrendsRead` | 200, 404 |
-| `GET .../advisors/{advisor_id}/students/{student_id}/snapshot` **(new)** | `AdvisorStudentSnapshotRead` | 200, 403, 404 |
-| `GET .../advisors/{advisor_id}/students-requiring-attention` **(new)** | `List[AdvisorAttentionListEntry]` | 200, 404 |
+| Endpoint | Method | Response model | Notable responses |
+|---|---|---|---|
+| .../students/{id}/recommendations | GET | RecommendationsRead | 200, 404 |
+| .../students/{id}/recommendations/{course_id}/explanation | GET | RecommendationItemRead | 200, 404 |
+| .../students/{id}/dependency-analysis | GET | DependencyAnalysisRead | 200, 404 |
+| .../students/{id}/semester-plan | GET | SemesterPlanRead | 200, 400, 404, 422 (bad strategy) |
+| .../students/{id}/semester-plan/all | GET | AllStrategiesRead | 200, 404 |
+| .../students/{id}/semester-plan/save | POST | SavedPlanRead | 201, 400, 404 |
+| .../students/{id}/roadmap | GET | RoadmapRead | 200, 400, 404, 422 (bad variant) |
+| .../students/{id}/roadmap/all | GET | AllRoadmapVariantsRead | 200, 404 |
+| .../students/{id}/graduation-planning | GET | RoadmapRead | 200, 404 |
+| .../students/{id}/summer-plan | GET | SummerPlanRead | 200, 404 |
+| .../students/{id}/simulate | POST | WhatIfResultRead | 200, 400, 404 |
+| .../students/{id}/recommendation-history | GET | List[RecommendationHistoryEntryRead] | 200, 404 |
+| .../recommendation-comparison | GET | PlanComparisonRead | 200, 404 |
 
-## Example: `/students/{id}/health-score`
+## Example: GET .../students/1/recommendations (excerpt)
 
 ```json
 {
-  "health_score": 82.4,
-  "health_status": "healthy",
-  "trend": "improving",
-  "factor_breakdown": {
-    "cgpa": {"value": 85.0, "weight": 30.0, "included": true},
-    "standing": {"value": 100, "weight": 20.0, "included": true},
-    "risk": {"value": 100, "weight": 20.0, "included": true},
-    "academic_conduct": {"value": 92.5, "weight": 15.0, "included": true},
-    "degree_progress": {"value": 67.0, "weight": 15.0, "included": true},
-    "attendance": {"value": "PENDING_POLICY_CONFIGURATION", "weight": "PENDING_POLICY_CONFIGURATION", "included": false}
-  },
-  "weights_used_sum": 100.0
+  "student_id": 1,
+  "recommendations": [
+    {
+      "course_id": 214, "course_code": "MATH201", "course_name": "Calculus II",
+      "credits": 3, "category": "core",
+      "recommendation_type": "retake_recommendation",
+      "priority": "high",
+      "recommendation_score": 75, "confidence_score": 85,
+      "reason": "MATH201 was previously failed and is required for graduation progress.",
+      "evidence": {"previous_result": "failed", "attempt_number": 1},
+      "expected_benefits": ["Removes a graduation blocker", "Improves CGPA if repeat policy counts best/latest attempt"],
+      "possible_risks": [],
+      "estimated_difficulty": "unknown - PENDING_POLICY_CONFIGURATION (no course difficulty rating configured)",
+      "prerequisite_status": {"is_eligible": true, "missing": [], "satisfied": []},
+      "dependency_analysis": {"unlocks_count": 3},
+      "graduation_impact": "removes_blocker",
+      "expected_gpa_impact": "positive_if_passed",
+      "expected_cgpa_impact": "positive_if_passed",
+      "credit_hour_impact": 3,
+      "semester_load_impact": "counts_toward_load"
+    }
+  ],
+  "postponed_courses": [
+    {"course_id": 340, "course_code": "CS310", "course_name": "Operating Systems",
+     "reason": "Prerequisite(s) not yet satisfied.",
+     "missing_prerequisites": [{"course_id": 210, "prereq_type": "hard"}]}
+  ],
+  "risk_advisory": null,
+  "graduation_bottlenecks": [{"course_id": 214, "course_code": "MATH201", "unlocks_count": 3}],
+  "critical_path": [{"course_id": 214, "course_code": "MATH201", "course_name": "Calculus II"}]
 }
 ```
 
-## Example: `/students/{id}/insights`
+## Example: POST .../students/1/simulate
 
+Request:
 ```json
-[
-  {
-    "reason": "CGPA impact detected from repeated failures in MATH201.",
-    "evidence": {
-      "failed_course_codes": ["MATH201"],
-      "repeated_attempt_count": 2,
-      "recent_semester_trend": ["stable", "declining"]
-    },
-    "severity": "medium",
-    "recommendation": "Recommend academic advising session focused on the repeated course(s); consider tutoring, prerequisite review, or a reduced course load next term.",
-    "confidence": "medium",
-    "source": "StudentCourseAttempt (course-analysis), StudentTermGPA (semester-analysis)"
-  }
-]
+{"scenario": "register_course", "hypothetical_grade": "A", "credit_hours": 3}
 ```
 
-## Error response example: advisor snapshot, unauthorized
-
-```
-GET /api/v1/academic-intelligence/advisors/1/students/42/snapshot
-403 Forbidden
+Response:
+```json
 {
-  "detail": "Advisor 1 is not assigned to student 42"
+  "scenario": "register_course",
+  "hypothetical_grade": "A", "credit_hours": 3,
+  "current_cgpa": 3.0, "projected_cgpa": 3.048, "cgpa_delta": 0.048,
+  "assumptions": [],
+  "directional_impact": {
+    "degree_progress_direction": "increases (one more course toward requirements, pending passing grade)",
+    "health_score_direction": "likely improves (CGPA factor increases)",
+    "risk_direction": "unchanged",
+    "current_risk_level_for_reference": "low",
+    "current_degree_progress_pct_for_reference": 50.0
+  }
+}
+```
+
+## Error response example: unknown strategy
+
+```
+GET /api/v1/recommendation-engine/students/1/semester-plan?strategy=bogus
+422 Unprocessable Entity
+{
+  "detail": [
+    {"type": "string_pattern_mismatch", "loc": ["query", "strategy"],
+     "msg": "String should match pattern '^(aggressive|balanced|conservative)$'"}
+  ]
 }
 ```
 
 ## Authentication note
 
-Consistent with the rest of the Sprint 4 family of routers in this
-codebase (`sprint4_router.py`, `sprint4_ext_router.py`), the student-
-facing Module 1 endpoints do not declare a per-route auth dependency
-beyond `get_current_user` (used only to populate the audit log's
-actor fields) — request-level authentication is enforced by the
-existing `APIKeyMiddleware` at the app level. The two Advisor
-endpoints add an explicit ownership/role check on top of that because
-they expose one person's data to a different person.
-
-The full raw OpenAPI JSON for these 16 paths, as actually generated by
-`main.app.openapi()` after mounting this delivery, was generated and
-diffed during verification (see `IMPLEMENTATION_REPORT.md` §9 for the
-generation command) but is not included in this package to keep the
-archive focused on source and docs.
+Same pattern as Module 1: get_current_user is used only to populate
+audit-log actor fields; request-level auth is enforced by the existing
+APIKeyMiddleware at the app level, consistent with every other Sprint
+4 / Module 1 / Module 2 router in this codebase.

@@ -1,65 +1,31 @@
-# VALIDATION CHECKLIST — Person 2 / Module 1 Enterprise v2
+# VALIDATION CHECKLIST — Person 2 / Module 2: Recommendation Engine
 
-## Requirement → implementation trace
+## Requirement -> implementation trace
 
 | # | Requirement | Delivered as | Status |
 |---|---|---|---|
-| 1 | Academic KPI Layer (completion rate, credit efficiency, success/failure rate, repeat/withdrawal ratio, semester productivity, avg credits/semester, momentum, stability) | `AcademicKPIService.compute_kpis` | ✅ |
-| 1 | "Do NOT duplicate GPA calculations" | KPI service takes GPA/credit numbers only from `AcademicIntelligenceService`'s own already-composed dicts | ✅ |
-| 2 | Academic Health Score 0-100, configurable weighted factors | `AcademicHealthScoreService.compute_health_score` | ✅ |
-| 2 | Health Status (Healthy/Warning/Critical) | `_status()`, thresholds from `Module1RulesConfigService` | ✅ |
-| 2 | Trend (Improving/Stable/Declining) | `_trend()`, derived from existing semester-trend + risk `improvement_trend` signals | ✅ |
-| 2 | "Never hardcode university policies" | All weights/thresholds read via `Module1RulesConfigService` (backed by `AcademicRulesConfig`); attendance factor explicitly `PENDING_POLICY_CONFIGURATION` | ✅ |
-| 3 | Advisor Student Snapshot API | `AdvisorSnapshotService.get_student_snapshot` + router endpoint | ✅ |
-| 3 | "Advisor == TA, do not introduce new role" | Uses existing `Advisor` model (`Student.advisor_id`); zero new role/table | ✅ |
-| 3 | Students requiring attention | `AdvisorSnapshotService.list_students_requiring_attention` (batched query) | ✅ |
-| 4 | Smart rule-based insights (not AI) with reason/evidence/severity/recommendation/confidence/source | `AcademicInsightsService` — 5 deterministic rules | ✅ |
-| 4 | "Never fabricate information" | Every rule cites its exact source table/engine in the `source` field; rules return nothing when evidence is insufficient (tested explicitly) | ✅ |
-| 5 | Trends: CGPA / Semester GPA / Credit / Performance / Failure / Recovery / Standing Timeline / Risk Timeline | `AcademicTrendsService.get_trends` — all 8 series present | ✅ |
-| 6 | selectinload/joinedload/pagination/avoid N+1 | `get_course_analysis` batched (was N+1, now 1 query); `get_academic_timeline_summary` offset pagination; advisor attention list batched across advisees | ✅ (see note below on selectinload) |
-| 7 | Full OpenAPI documentation | All 16 endpoints have `summary`, `description`, `responses` | ✅ — see `OPENAPI_REPORT.md` |
-| 8 | Integration tests validating router/service/DB/Sprint-4-compatibility | `tests/test_module1_integration.py`, 9 tests via real `TestClient` | ✅ — see `INTEGRATION_TEST_REPORT.md` |
-| 9 | Audit logging, reuse existing infra, no second system | `Module1AuditService` wraps `AuditService.log()` / `AcademicAuditEntry`; 4 additive enum values via migration 013 | ✅ |
-| 9 | Audit event fields: timestamp, user, role, action, target student, correlation ID | `AcademicAuditEntry` already has a timestamp column and `student_id`; `actor_id`/`actor_role` passed through; correlation ID generated per-request (see note below) | ✅ (with one documented compromise, see Known Limitations) |
-| 10 | Benchmark & performance report | `PERFORMANCE_BENCHMARK_REPORT.md` | ✅ |
-| — | Never invent university policies; PENDING_POLICY_CONFIGURATION | Preserved from v1 (`major_gpa`); extended to health-score `attendance` factor | ✅ |
-| — | Continue from current implementation, no redesign, no rewrite | v1's `module1_academic_intelligence.py` kept; only 1 method patched for N+1, 1 method gained a param | ✅ |
-| — | No duplicated Sprint 4 logic | Confirmed: no file in this delivery computes GPA, CGPA, standing, degree progress, or risk — all read via `AcademicIntelligenceService` or the Sprint 4 services directly | ✅ |
-| — | Backward compatibility | `test_module1_integration.py::TestBackwardCompatibility` — Sprint 4 and Enterprise routers confirmed still mounted after this delivery | ✅ |
-
-## Note on selectinload/joinedload
-
-The Sprint 4 / Enterprise base queries this module reads from
-(`StudentCourseAttempt`, `StudentTermGPA`, etc.) are simple filtered
-selects, not deep relationship graphs, so there was no N+1 *relationship*
-loading pattern to fix with `selectinload`/`joinedload` inside Module 1's
-own new code — the actual N+1 problem found and fixed was a **separate
-query issued in application code per row** (`get_course_analysis`'s old
-per-attempt `Course` lookup), which is the higher-impact class of N+1 in
-this codebase and the one addressed. If a future Person 2 module adds
-its own relationship-heavy models, `selectinload`/`joinedload` should be
-applied there directly.
+| Foundation | Reuse GPA/CGPA/Degree Progress/Graduation Eligibility/Health Score/KPI/Standing/Risk/Timeline/Profile/Advisor/Rules/Curriculum/Transfer/Exemptions | All accessed exclusively via `AcademicIntelligenceService` (Module 1) or directly via Sprint 4 services; zero recomputation | PASS |
+| Foundation | Never duplicate calculations / never create another GPA or Degree Progress engine | Verified: no file in this delivery contains a GPA/CGPA/credit-summation formula independent of Sprint 4's own; What-If CGPA math is an algebraic extension of `GPAEngine.calculate_cgpa`'s real output, not a parallel formula | PASS |
+| Part 1 | Best courses / postpone / repeat-first / required / electives / unlocking courses / reduce grad delay / credit distribution / balanced / aggressive / conservative | `CourseRecommendationService` + `SemesterPlanningService` (3 strategies) | PASS |
+| Part 2 | Priority, recommendation score, confidence score, reason, evidence, benefits, risks, difficulty, prerequisite status, dependency analysis, graduation/GPA/CGPA/credit/semester-load impact | Every field present on every `RecommendationItemRead` | PASS |
+| Part 3 | 10 recommendation categories | Represented across `recommendation_type` values, `risk_advisory`, and roadmap/semester-plan variants (see `PERSON2_MODULE2_DELIVERY.md`) | PASS |
+| Part 4 | Course dependencies, unlocked/blocked, dependency graph, critical path, bottlenecks, hidden dependencies, future-semester impact | `CourseDependencyService.get_dependency_analysis` | PASS |
+| Part 5 | Remaining semesters, semester plans, credit distribution, graduation projection, milestones, checkpoints, alternative pathways, fast-track/balanced/low-risk | `AcademicRoadmapService` (3 variants) + `SemesterPlanningService` | PASS |
+| Part 6 | Best summer courses, GPA benefit, acceleration, credit optimization, risk reduction, alternative scenarios | `SummerPlanningService` | PASS (see Known Limitations for "alternative scenarios" scope) |
+| Part 7 | Simulate register/fail/repeat/withdraw/18-credit-load; predict graduation date, degree progress, CGPA, health score, risk effect, without changing data | `WhatIfSimulationService` — zero-write guarantee unit-tested explicitly | PASS (CGPA numeric; degree-progress/health/risk directional — see Known Limitations) |
+| Part 8 | Reason, evidence, rules applied, dependencies, priority reason, benefits, drawbacks, policy references, confidence — no black box | Present on every recommendation; what-if results include `assumptions` when a program's policy diverges from default | PASS |
+| Part 9 | Never invent university rules; PENDING_POLICY_CONFIGURATION | `Module2RulesConfigService` — same reuse pattern as Module 1 | PASS |
+| Part 10 | 10 API categories | 13 endpoints covering all 10 (see `APPLY_INSTRUCTIONS.md`) | PASS |
+| Performance | Repository pattern, pagination, batch loading, joinedload, selectinload, no N+1 | `get_dependency_analysis` batches Course/CoursePostrequisite queries; `RecommendationHistoryService` uses `joinedload` + offset/limit pagination; `CourseRecommendationService` batches Course lookups via `Course.id.in_(...)` | PASS (see Known Limitations for one accepted per-course-attempt query in dependency eligibility) |
+| Testing | Unit, integration, repository, API, backward-compatibility tests | 14 unit + 10 integration tests; backward-compatibility asserted against live `app.openapi()` (Module 1's 16 + Sprint 4's routes) | PASS |
+| OpenAPI | Descriptions, examples, responses, error models | All 13 endpoints have summary + description + responses; see `OPENAPI_REPORT.md` for examples | PASS |
+| Package format | 8 named docs + tarball, `--strip-components=1` install | This package | PASS |
 
 ## Known limitations (documented, not hidden)
 
-1. **Correlation ID storage** — `AcademicAuditEntry` (the reused table)
-   has no dedicated `correlation_id` column. Rather than adding one
-   (a schema change beyond the minimal enum extension already
-   justified for reuse), the correlation ID is embedded in the
-   existing free-text `reason` column as `"Correlation-Id: <uuid>"`.
-   This satisfies "every audit event should include ... Correlation
-   ID" without a second schema change. If dedicated correlation-ID
-   querying at scale becomes a real need, add a nullable
-   `correlation_id` column to `AcademicAuditEntry` in its own migration
-   — that is a one-line additive schema change, not something this
-   delivery does preemptively.
-2. **Major GPA** — still `PENDING_POLICY_CONFIGURATION`, inherited
-   unchanged from v1 (no major-scoped course mapping exists yet).
-3. **Health Score `attendance` factor** — `PENDING_POLICY_CONFIGURATION`
-   for the same reason: no attendance data source is wired into
-   Module 1's read scope in this deployment.
-4. **Advisor snapshot "recorded" interventions** — only surfaces
-   `InterventionPlan` rows already created by the existing
-   intervention feature; Module 1 does not create new intervention
-   plans (that remains an advisor/registrar action through the
-   existing intervention endpoints).
+1. **Estimated Difficulty** is reported as an explicit pending placeholder for most recommendation types, because no course-difficulty data source (historical fail-rate scoring, student surveys, etc.) exists anywhere in the current schema. Rather than inventing a difficulty heuristic, this is surfaced honestly. If a future data source is added (e.g. a course historical-fail-rate column already computed by an existing engine), this field should read from it.
+2. **Expected GPA/CGPA Impact** for most non-retake recommendation types is reported as `"unknown"` rather than a fabricated number, because a specific hypothetical grade hasn't been chosen yet for a course the student hasn't taken — that number only becomes concrete once a grade is hypothesized, which is exactly what the What-If Simulation endpoint (Part 7) is for.
+3. **What-If health-score/risk effects are directional, not numeric** (e.g. "likely improves" rather than "78.4 -> 82.1"). This is a deliberate scope boundary: `AcademicHealthScoreService`/`AcademicRiskService` are themselves stateful, DB-backed engines; running them against hypothetical unsaved data would require either duplicating their formulas (explicitly forbidden) or writing hypothetical data to the database (explicitly rejected as too risky for a simulation feature — see `RECOMMENDATION_ENGINE_REPORT.md`). CGPA is the one metric this simulation reports numerically, because it could be extended algebraically from the real engine's own read-only output without either compromise.
+4. **Alternative summer scenarios** (spec: "Alternative summer scenarios") is covered by summer-plan capping logic and rationale text, but does not generate multiple named summer-schedule variants the way the semester-plan/roadmap endpoints do three named variants — a future iteration could add a variant query parameter to the summer-plan endpoint using the same pattern already established elsewhere in this module.
+5. **Dependency eligibility checks issue one `CoursePrerequisite` query per remaining course** inside `get_dependency_analysis`'s per-course loop (`CourseDependencyService.check_eligibility`), rather than a single batched query grouped in Python. This mirrors the exact N+1 pattern already accepted-and-documented in Module 1 Enterprise v2's `get_semester_intelligence` — flagged here rather than fixed silently, and recommended as a follow-up using the same batching technique already applied successfully to `get_course_analysis` in Module 1 v2 and to `CourseRecommendationService`'s own batching in this delivery.
+6. **Recommendation Comparison** (Part 10) operates on two already-saved `AdvisingPlan` IDs, not two arbitrary in-memory strategy labels. Comparing two live (unsaved) strategies is already available via `/semester-plan/all`, which returns all three variants in one call for the caller to diff client-side.
